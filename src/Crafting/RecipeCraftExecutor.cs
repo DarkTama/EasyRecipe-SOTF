@@ -15,6 +15,8 @@ namespace EasyRecipe.Crafting;
 /// </summary>
 public static class RecipeCraftExecutor
 {
+    public static bool IsInstantCrafting { get; private set; }
+
     public static bool CanCraftAtLeastOnce(CraftingRecipe? recipe, PlayerInventory? inventory)
     {
         if (recipe == null || inventory == null)
@@ -186,6 +188,7 @@ public static class RecipeCraftExecutor
 
         bool prevSuppressAudio = craftingSystem._suppressCraftCompleteAudio;
         int crafted = 0;
+        IsInstantCrafting = true;
 
         try
         {
@@ -223,25 +226,22 @@ public static class RecipeCraftExecutor
 
                 craftingSystem._suppressCraftCompleteAudio = i < targetCount - 1;
                 craftingSystem._timeUntilNextAllowedCraft = 0f;
+                craftingSystem.StashAllCraftingResultItems();
                 craftingSystem.RefreshAvailableRecipes(false);
 
-                bool combined = craftingSystem.TryCombineIngredients();
-                if (!combined)
+                if (!craftingSystem.HasSatisfiedRecipeWithCurrentIngredients(out CraftingRecipe? satisfied))
                 {
                     break;
                 }
 
-                if (craftingSystem._craftingCog != null && craftingSystem._craftingCog._craftingInProgress)
-                {
-                    craftingSystem.ForceCompleteCurrentCraft();
-                }
-
+                craftingSystem.OnCraftCompleteInternal(satisfied ?? recipe);
                 craftingSystem.StashAllCraftingResultItems();
                 crafted++;
             }
         }
         finally
         {
+            IsInstantCrafting = false;
             craftingSystem._suppressCraftCompleteAudio = prevSuppressAudio;
             craftingSystem.StashAllCraftingResultItems();
             craftingSystem.StashAllIngredients();
