@@ -13,8 +13,8 @@ using UnityEngine.UI;
 namespace EasyRecipe.UI;
 
 /// <summary>
-/// Manages hover stay-open behavior, row hit-testing/highlighting, shortcut hint rendering,
-/// and click dispatch for the inventory crafting recipe list.
+/// Manages hover stay-open behavior, virtual-cursor hit-testing/highlighting,
+/// shortcut hint rendering, and click dispatch for the inventory crafting recipe list.
 /// </summary>
 public static class RecipePanelController
 {
@@ -24,6 +24,9 @@ public static class RecipePanelController
     private static readonly HoverPanelStateMachine HoverState = new(HoverGraceSeconds);
 
     private static bool _isExplicitClose;
+    private static bool _hasVirtualCursorPos;
+    private static Vector2 _lastVirtualCursorPos;
+
     private static CraftingRecipeView? _hoveredView;
     private static Image? _hoveredImage;
     private static Color _hoveredOriginalImageColor;
@@ -38,27 +41,41 @@ public static class RecipePanelController
         EasyRecipeConfig.Enabled.Value &&
         HoverState.ShouldSuppressClose;
 
-    public static bool IsPointerOverPanel =>
+    public static bool ShouldBlockInventoryClick =>
         EasyRecipeConfig.Enabled.Value &&
         HoverState.IsPointerOverPanel;
 
+    public static bool ShouldBlockCogClick =>
+        EasyRecipeConfig.Enabled.Value &&
+        HoverState.IsPointerOverPanel &&
+        _hoveredView != null &&
+        IsViewCraftable(_hoveredView);
+
+    public static void OnCursorScreenPositionUpdated(Vector3 screenPosition)
+    {
+        _lastVirtualCursorPos = new Vector2(screenPosition.x, screenPosition.y);
+        _hasVirtualCursorPos = true;
+    }
+
     public static void OnCogEnter()
     {
-        HoverState.OnCogHoverEntered();
+        if (HoverState.IsOpen)
+        {
+            HoverState.OnCogHoverEntered();
+        }
     }
 
     public static void OnCogExit()
     {
-        HoverState.OnCogHoverExited();
+        if (HoverState.IsOpen)
+        {
+            HoverState.OnCogHoverExited();
+        }
     }
 
     public static void OnPanelShown(HudGui hudGui)
     {
-        if (!HoverState.IsOpen)
-        {
-            HoverState.OnCogHoverEntered();
-        }
-
+        HoverState.OnCogHoverEntered();
         ClearRowHighlight();
         UpdateHintLabel(hudGui, visible: true);
     }
@@ -86,21 +103,23 @@ public static class RecipePanelController
             return;
         }
 
+        bool panelVisible = IsRecipesViewVisible(hudGui);
         RectTransform? panelRect = ResolvePanelHitRect(hudGui);
-        Vector2? mousePos = Mouse.current != null ? Mouse.current.position.ReadValue() : null;
+        Vector2? cursorPos = GetCursorScreenPosition(hudGui);
         Camera? canvasCam = GetCanvasCamera(panelRect);
 
         bool pointerOverCog = IsPointerOverCog();
         bool pointerOverPanel =
             HoverState.IsOpen &&
-            mousePos.HasValue &&
+            panelVisible &&
+            cursorPos.HasValue &&
             panelRect != null &&
-            panelRect.gameObject.activeInHierarchy &&
-            ContainsScreenPointWithPadding(panelRect, mousePos.Value, canvasCam, PanelHoverPaddingPx);
+            ContainsScreenPointWithPadding(panelRect, cursorPos.Value, canvasCam, PanelHoverPaddingPx);
 
         bool shouldClose = HoverState.Update(
             Time.unscaledDeltaTime,
             LocalPlayer.IsInInventory,
+            panelVisible,
             pointerOverCog,
             pointerOverPanel);
 
@@ -110,7 +129,7 @@ public static class RecipePanelController
             return;
         }
 
-        if (!HoverState.IsOpen || !LocalPlayer.IsInInventory)
+        if (!HoverState.IsOpen || !panelVisible || !LocalPlayer.IsInInventory)
         {
             ClearRowHighlight();
             SetHintVisible(false);
@@ -119,16 +138,16 @@ public static class RecipePanelController
 
         UpdateHintLabel(hudGui, visible: true);
 
-        if (!mousePos.HasValue || panelRect == null || !panelRect.gameObject.activeInHierarchy)
+        if (!cursorPos.HasValue || panelRect == null)
         {
             ClearRowHighlight();
             return;
         }
 
-        CraftingRecipeView? hitView = FindHoveredRecipeView(hudGui, panelRect, mousePos.Value, canvasCam);
+        CraftingRecipeView? hitView = FindHoveredRecipeView(hudGui, panelRect, cursorPos.Value, canvasCam);
         UpdateRowHighlight(hitView);
 
-        if (hitView == null || !hitView.IsCraftable)
+        if (hitView == null || !IsViewCraftable(hitView))
         {
             return;
         }
@@ -158,6 +177,45 @@ public static class RecipePanelController
         {
             ClosePanelExplicitly(hudGui);
         }
+    }
+
+    private static bool IsRecipesViewVisible(HudGui hudGui)
+    {
+        RectTransform? availableView = hudGui._availableRecipesView;
+        return availableView != null && availableView.gameObject.activeInHierarchy;
+    }
+
+    private static Vector2? GetCursorScreenPosition(HudGui hudGui)
+    {
+        Transform? mouseSprite = hudGui.MouseSprite;
+        if (mouseSprite != null && mouseSprite.gameObject.activeInHierarchy)
+        {
+            Camera? mouseCam = GetCanvasCamera(mouseSprite);
+            return RectTransformUtility.WorldToScreenPoint(mouseCam, mouseSprite.position);
+        }
+
+        if (_hasVirtualCursorPos)
+        {
+            return _lastVirtualCursorPos;
+        }
+
+        return Mouse.current != null ? Mouse.current.position.ReadValue() : null;
+    }
+
+    private static bool IsViewCraftable(CraftingRecipeView? view)
+    {
+        if (view == null)
+        {
+            return false;
+        }
+
+        if (view.IsCraftable)
+        {
+            return true;
+        }
+
+        return RecipeViewRegistry.TryGetRecipe(view, out CraftingRecipe recipe)
+            && RecipeCraftExecutor.CanCraftAtLeastOnce(recipe, LocalPlayer.Inventory);
     }
 
     private static int ReadRequestedClickCount()
@@ -253,14 +311,37 @@ public static class RecipePanelController
         return availableView;
     }
 
-    private static Camera? GetCanvasCamera(RectTransform? rect)
+    private static RectTransform? ResolveHintAnchorRect(HudGui hudGui)
     {
-        if (rect == null)
+        RectTransform? availableView = hudGui._availableRecipesView;
+        if (availableView == null)
         {
             return null;
         }
 
-        Canvas? canvas = rect.GetComponentInParent<Canvas>();
+        ScrollRect? scrollRect = availableView.GetComponentInParent<ScrollRect>()
+            ?? availableView.GetComponent<ScrollRect>();
+
+        if (scrollRect != null)
+        {
+            RectTransform? scrollRectTransform = scrollRect.GetComponent<RectTransform>();
+            if (scrollRectTransform != null)
+            {
+                return scrollRectTransform;
+            }
+        }
+
+        return availableView;
+    }
+
+    private static Camera? GetCanvasCamera(Transform? transform)
+    {
+        if (transform == null)
+        {
+            return null;
+        }
+
+        Canvas? canvas = transform.GetComponentInParent<Canvas>();
         Canvas? rootCanvas = canvas != null ? canvas.rootCanvas : null;
         if (rootCanvas == null || rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay)
         {
@@ -291,10 +372,10 @@ public static class RecipePanelController
     private static CraftingRecipeView? FindHoveredRecipeView(
         HudGui hudGui,
         RectTransform panelRect,
-        Vector2 mousePos,
+        Vector2 cursorPos,
         Camera? cam)
     {
-        if (!RectTransformUtility.RectangleContainsScreenPoint(panelRect, mousePos, cam))
+        if (!RectTransformUtility.RectangleContainsScreenPoint(panelRect, cursorPos, cam))
         {
             return null;
         }
@@ -319,7 +400,7 @@ public static class RecipePanelController
                 continue;
             }
 
-            if (RectTransformUtility.RectangleContainsScreenPoint(viewRect, mousePos, cam))
+            if (RectTransformUtility.RectangleContainsScreenPoint(viewRect, cursorPos, cam))
             {
                 return view;
             }
@@ -337,7 +418,7 @@ public static class RecipePanelController
 
         ClearRowHighlight();
 
-        if (view == null || !view.IsCraftable)
+        if (view == null || !IsViewCraftable(view))
         {
             return;
         }
@@ -391,7 +472,7 @@ public static class RecipePanelController
             return;
         }
 
-        RectTransform? anchorRect = ResolvePanelHitRect(hudGui);
+        RectTransform? anchorRect = ResolveHintAnchorRect(hudGui);
         if (anchorRect == null || anchorRect.parent == null)
         {
             return;
@@ -415,10 +496,11 @@ public static class RecipePanelController
 
         _hintText.text = $"{modeTag}: LMB x1 | {bulkBinding} x{bulk} | Shift Max";
         SyncHintPosition(anchorRect);
+        _hintObject.transform.SetAsLastSibling();
         _hintObject.SetActive(true);
     }
 
-    private static void CreateHintObject(HudGui hudGui, RectTransform anchorRect)
+    private static void CreateHintObject(HudGui hudGui, RectTransform outerRect)
     {
         TextMeshProUGUI? templateLabel = FindTemplateLabel(hudGui);
         if (templateLabel == null)
@@ -427,27 +509,27 @@ public static class RecipePanelController
         }
 
         var go = new GameObject("EasyRecipeShortcutHint");
-        go.transform.SetParent(anchorRect.parent, false);
+        go.transform.SetParent(outerRect.parent, false);
 
         var rect = go.AddComponent<RectTransform>();
-        rect.anchorMin = anchorRect.anchorMin;
-        rect.anchorMax = anchorRect.anchorMax;
-        rect.pivot = new Vector2(anchorRect.pivot.x, 0f);
-        rect.sizeDelta = new Vector2(Mathf.Max(anchorRect.rect.width, 280f), 22f);
+        rect.anchorMin = outerRect.anchorMin;
+        rect.anchorMax = outerRect.anchorMax;
+        rect.pivot = new Vector2(outerRect.pivot.x, 1f);
+        rect.sizeDelta = new Vector2(Mathf.Max(outerRect.rect.width, 280f), 22f);
 
         var tmp = go.AddComponent<TextMeshProUGUI>();
         tmp.font = templateLabel.font;
         tmp.fontSharedMaterial = templateLabel.fontSharedMaterial;
         tmp.fontSize = 13f;
         tmp.alignment = TextAlignmentOptions.Left;
-        tmp.color = new Color(0.88f, 0.90f, 0.85f, 0.85f);
+        tmp.color = new Color(0.92f, 0.94f, 0.88f, 0.92f);
         tmp.raycastTarget = false;
 
         _hintObject = go;
         _hintText = tmp;
     }
 
-    private static void SyncHintPosition(RectTransform anchorRect)
+    private static void SyncHintPosition(RectTransform outerRect)
     {
         if (_hintObject == null)
         {
@@ -460,8 +542,27 @@ public static class RecipePanelController
             return;
         }
 
-        float topOffset = anchorRect.rect.height * (1f - anchorRect.pivot.y) + 4f;
-        hintRect.anchoredPosition = new Vector2(anchorRect.anchoredPosition.x, anchorRect.anchoredPosition.y + topOffset);
+        hintRect.anchorMin = outerRect.anchorMin;
+        hintRect.anchorMax = outerRect.anchorMax;
+        hintRect.sizeDelta = new Vector2(Mathf.Max(outerRect.rect.width, 280f), 22f);
+
+        float bottomEdge = outerRect.anchoredPosition.y - outerRect.rect.height * outerRect.pivot.y;
+        Camera? cam = GetCanvasCamera(outerRect);
+        Vector2 outerBottomScreen = RectTransformUtility.WorldToScreenPoint(
+            cam,
+            outerRect.TransformPoint(new Vector3(0f, outerRect.rect.yMin, 0f)));
+
+        bool fitsBelow = outerBottomScreen.y >= 30f;
+        if (fitsBelow)
+        {
+            hintRect.pivot = new Vector2(outerRect.pivot.x, 1f);
+            hintRect.anchoredPosition = new Vector2(outerRect.anchoredPosition.x, bottomEdge - 4f);
+        }
+        else
+        {
+            hintRect.pivot = new Vector2(outerRect.pivot.x, 0f);
+            hintRect.anchoredPosition = new Vector2(outerRect.anchoredPosition.x, bottomEdge + 4f);
+        }
     }
 
     private static TextMeshProUGUI? FindTemplateLabel(HudGui hudGui)

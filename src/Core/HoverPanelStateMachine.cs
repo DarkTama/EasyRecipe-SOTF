@@ -40,13 +40,24 @@ public sealed class HoverPanelStateMachine
     /// <summary>
     /// Advances the hover timer and returns <c>true</c> only on the frame the panel should close.
     /// </summary>
-    public bool Update(float deltaTime, bool isInventoryOpen, bool pointerOverCog, bool pointerOverPanel)
+    public bool Update(
+        float deltaTime,
+        bool isInventoryOpen,
+        bool panelActuallyVisible,
+        bool pointerOverCog,
+        bool pointerOverPanel)
     {
         if (!isInventoryOpen)
         {
             bool wasOpen = IsOpen;
             ForceClose();
             return wasOpen;
+        }
+
+        if (IsOpen && !panelActuallyVisible)
+        {
+            ForceClose();
+            return false;
         }
 
         _pointerOverCog = pointerOverCog;

@@ -8,6 +8,7 @@ using Sons.Crafting;
 using Sons.UI;
 using TheForest.Items.Inventory;
 using TheForest.Utils;
+using UnityEngine;
 using Il2CppGeneric = Il2CppSystem.Collections.Generic;
 
 namespace EasyRecipe.Patches;
@@ -88,6 +89,13 @@ public static class HudGuiRecipePatches
     private static void InventoryUpdatePostfix(HudGui __instance)
     {
         RecipePanelController.OnInventoryUpdate(__instance);
+    }
+
+    [HarmonyPatch(typeof(HudGui), nameof(HudGui.SetCursorScreenPosition))]
+    [HarmonyPostfix]
+    private static void SetCursorScreenPositionPostfix(Vector3 screenPosition)
+    {
+        RecipePanelController.OnCursorScreenPositionUpdated(screenPosition);
     }
 
     [HarmonyPatch(typeof(CraftingRecipeView), nameof(CraftingRecipeView.Initialize))]
