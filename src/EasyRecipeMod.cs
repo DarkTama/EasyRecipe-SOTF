@@ -1,5 +1,7 @@
+using EasyRecipe.Config;
 using RedLoader;
 using SonsSdk;
+using SUI;
 
 namespace EasyRecipe;
 
@@ -15,10 +17,12 @@ public sealed class EasyRecipeMod : SonsMod
 
     protected override void OnInitializeMod()
     {
+        EasyRecipeConfig.Init();
         RLog.Msg("EasyRecipe initialized.");
     }
 
     protected override void OnSdkInitialized()
     {
+        SettingsRegistry.CreateSettings(this, null, typeof(EasyRecipeConfig), false, null);
     }
 }
