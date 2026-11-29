@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/ToniMacaroni/RedLoader/main/MetadataSchema.json",
+  "id": "EasyRecipe",
+  "author": "DarkTama",
+  "version": "1.0.0",
+  "description": "Click recipes in the inventory crafting list to instantly craft or auto-fill the crafting mat, including bulk/multi-stack crafting.",
+  "type": "Mod",
+  "gameVersion": "2.0.0"
+}

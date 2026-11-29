@@ -1,0 +1,10 @@
+<Project>
+  <Import Project="Directory.Build.props.user" Condition="Exists('Directory.Build.props.user')" />
+
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == '' and '$(SOTF_GAME_DIR)' != ''">$(SOTF_GAME_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Games\Sons Of The Forest</GameDir>
+    <RedLoaderNetDir>$(GameDir)\_Redloader\net6</RedLoaderNetDir>
+    <RedLoaderGameDir>$(GameDir)\_Redloader\Game</RedLoaderGameDir>
+  </PropertyGroup>
+</Project>
