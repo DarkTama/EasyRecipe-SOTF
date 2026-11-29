@@ -46,7 +46,7 @@ public static class CraftingCogPatches
     [HarmonyPostfix]
     private static void OnMouseEnterPostfix(CraftingCog __instance)
     {
-        if (!EasyRecipeConfig.Enabled.Value || !LocalPlayer.IsInInventory)
+        if (!EasyRecipeConfig.Enabled.Value || !LocalPlayer.IsInInventory || __instance == null || __instance._craftingInProgress)
         {
             return;
         }

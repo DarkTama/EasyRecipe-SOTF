@@ -10,12 +10,28 @@ using TheForest.Utils;
 
 namespace EasyRecipe.Crafting;
 
+public readonly record struct CraftExecutionResult(int CraftedCount, bool AnimationStarted);
+
 /// <summary>
 /// Executes recipe clicks through the native <see cref="CraftingSystem"/> and <see cref="PlayerInventory"/>.
 /// </summary>
 public static class RecipeCraftExecutor
 {
+    private static bool _pendingPostAnimCleanup;
+
     public static bool IsInstantCrafting { get; private set; }
+
+    public static void OnCraftCompletedCallback(CraftingSystem? craftingSystem)
+    {
+        if (IsInstantCrafting || !_pendingPostAnimCleanup || craftingSystem == null)
+        {
+            return;
+        }
+
+        _pendingPostAnimCleanup = false;
+        craftingSystem.StashAllIngredients();
+        craftingSystem.RefreshAvailableRecipes(true);
+    }
 
     public static bool CanCraftAtLeastOnce(CraftingRecipe? recipe, PlayerInventory? inventory)
     {
@@ -33,22 +49,32 @@ public static class RecipeCraftExecutor
             allowPartialFinalCraft: true) > 0;
     }
 
-    public static int ExecuteRecipeClick(CraftingRecipe? recipe, int requestedCount)
+    public static CraftExecutionResult ExecuteRecipeClick(
+        CraftingRecipe? recipe,
+        int requestedCount,
+        Action? onBeforeAnimatedCraft = null)
     {
         if (recipe == null || requestedCount <= 0)
         {
-            return 0;
+            return default;
         }
 
         CraftingSystem? craftingSystem = CraftingSystem.Instance;
         PlayerInventory? inventory = LocalPlayer.Inventory;
         if (craftingSystem == null || inventory == null)
         {
-            return 0;
+            return default;
+        }
+
+        if (craftingSystem._craftingCog != null && craftingSystem._craftingCog._craftingInProgress)
+        {
+            return default;
         }
 
         try
         {
+            _pendingPostAnimCleanup = false;
+
             // Return any items currently on the mat first so stock/capacity math reflects true inventory.
             craftingSystem.StashAllIngredients();
             craftingSystem.StashAllCraftingResultItems();
@@ -66,21 +92,24 @@ public static class RecipeCraftExecutor
             int targetCount = CraftMath.ComputeTargetCount(requestedCount, maxCraftable);
             if (targetCount <= 0)
             {
-                return 0;
+                return default;
             }
 
             if (EasyRecipeConfig.ResolvedCraftMode == CraftExecutionMode.AutoFillMat)
             {
-                return ExecuteAutoFillMat(craftingSystem, inventory, recipe, targetCount);
+                int filled = ExecuteAutoFillMat(craftingSystem, inventory, recipe, targetCount);
+                return new CraftExecutionResult(filled, AnimationStarted: false);
             }
 
-            return ExecuteInstantCraft(craftingSystem, inventory, recipe, targetCount);
+            return ExecuteInstantCraft(craftingSystem, inventory, recipe, targetCount, onBeforeAnimatedCraft);
         }
         catch (Exception ex)
         {
             RLog.Error($"EasyRecipe failed executing recipe '{recipe.Name}': {ex}");
             try
             {
+                IsInstantCrafting = false;
+                _pendingPostAnimCleanup = false;
                 craftingSystem.StashAllIngredients();
                 craftingSystem.RefreshAvailableRecipes(true);
             }
@@ -89,7 +118,7 @@ public static class RecipeCraftExecutor
                 // Ignore secondary cleanup errors after logging primary failure.
             }
 
-            return 0;
+            return default;
         }
     }
 
@@ -174,81 +203,120 @@ public static class RecipeCraftExecutor
         return setsPlaced;
     }
 
-    private static int ExecuteInstantCraft(
+    private static CraftExecutionResult ExecuteInstantCraft(
         CraftingSystem craftingSystem,
         PlayerInventory inventory,
         CraftingRecipe recipe,
-        int targetCount)
+        int targetCount,
+        Action? onBeforeAnimatedCraft)
     {
         var recipeIngredients = recipe.Ingredients;
         if (recipeIngredients == null || recipeIngredients.Count == 0)
         {
-            return 0;
+            return default;
         }
+
+        (int instantCount, bool runFinalAnimated) = CraftMath.SplitInstantAndAnimated(
+            targetCount,
+            EasyRecipeConfig.PlayCraftAnimation.Value);
 
         bool prevSuppressAudio = craftingSystem._suppressCraftCompleteAudio;
         int crafted = 0;
-        IsInstantCrafting = true;
+        bool animationStarted = false;
 
         try
         {
-            for (int i = 0; i < targetCount; i++)
+            if (instantCount > 0)
             {
-                if (!HasRequiredIngredientsForOneMore(craftingSystem, inventory, recipeIngredients))
+                IsInstantCrafting = true;
+                for (int i = 0; i < instantCount; i++)
                 {
-                    break;
-                }
-
-                bool movedAll = true;
-                for (int ingIdx = 0; ingIdx < recipeIngredients.Count; ingIdx++)
-                {
-                    CraftingIngredient ing = recipeIngredients[ingIdx];
-                    int need = ing.Count - craftingSystem.GetIngredientCount(ing.ItemId);
-                    for (int n = 0; n < need; n++)
-                    {
-                        if (!TryMoveIngredientToMat(inventory, craftingSystem, ing.ItemId))
-                        {
-                            movedAll = false;
-                            break;
-                        }
-                    }
-
-                    if (!movedAll)
+                    if (!TryPlaceMissingIngredientsForOneCraft(craftingSystem, inventory, recipeIngredients))
                     {
                         break;
                     }
+
+                    craftingSystem._suppressCraftCompleteAudio = runFinalAnimated || (i < instantCount - 1);
+                    craftingSystem._timeUntilNextAllowedCraft = 0f;
+                    craftingSystem.StashAllCraftingResultItems();
+                    craftingSystem.RefreshAvailableRecipes(false);
+
+                    if (!craftingSystem.HasSatisfiedRecipeWithCurrentIngredients(out CraftingRecipe? satisfied))
+                    {
+                        break;
+                    }
+
+                    craftingSystem.OnCraftCompleteInternal(satisfied ?? recipe);
+                    craftingSystem.StashAllCraftingResultItems();
+                    crafted++;
                 }
 
-                if (!movedAll)
+                IsInstantCrafting = false;
+            }
+
+            if (runFinalAnimated)
+            {
+                craftingSystem._suppressCraftCompleteAudio = prevSuppressAudio;
+                if (TryPlaceMissingIngredientsForOneCraft(craftingSystem, inventory, recipeIngredients))
                 {
-                    break;
+                    onBeforeAnimatedCraft?.Invoke();
+                    craftingSystem._timeUntilNextAllowedCraft = 0f;
+                    craftingSystem.StashAllCraftingResultItems();
+                    craftingSystem.RefreshAvailableRecipes(false);
+
+                    if (craftingSystem.TryCombineIngredients())
+                    {
+                        crafted++;
+                        animationStarted = craftingSystem._craftingCog != null &&
+                            craftingSystem._craftingCog._craftingInProgress;
+                        if (animationStarted)
+                        {
+                            _pendingPostAnimCleanup = true;
+                        }
+                    }
                 }
-
-                craftingSystem._suppressCraftCompleteAudio = i < targetCount - 1;
-                craftingSystem._timeUntilNextAllowedCraft = 0f;
-                craftingSystem.StashAllCraftingResultItems();
-                craftingSystem.RefreshAvailableRecipes(false);
-
-                if (!craftingSystem.HasSatisfiedRecipeWithCurrentIngredients(out CraftingRecipe? satisfied))
-                {
-                    break;
-                }
-
-                craftingSystem.OnCraftCompleteInternal(satisfied ?? recipe);
-                craftingSystem.StashAllCraftingResultItems();
-                crafted++;
             }
         }
         finally
         {
             IsInstantCrafting = false;
             craftingSystem._suppressCraftCompleteAudio = prevSuppressAudio;
-            craftingSystem.StashAllCraftingResultItems();
-            craftingSystem.StashAllIngredients();
-            craftingSystem.RefreshAvailableRecipes(true);
+
+            if (!animationStarted)
+            {
+                craftingSystem.StashAllCraftingResultItems();
+                craftingSystem.StashAllIngredients();
+                craftingSystem.RefreshAvailableRecipes(true);
+            }
         }
 
-        return crafted;
+        return new CraftExecutionResult(crafted, animationStarted);
+    }
+
+    private static bool TryPlaceMissingIngredientsForOneCraft(
+        CraftingSystem craftingSystem,
+        PlayerInventory inventory,
+        Il2CppSystem.Collections.Generic.List<CraftingIngredient> recipeIngredients)
+    {
+        if (!HasRequiredIngredientsForOneMore(craftingSystem, inventory, recipeIngredients))
+        {
+            return false;
+        }
+
+        for (int ingIdx = 0; ingIdx < recipeIngredients.Count; ingIdx++)
+        {
+            CraftingIngredient ing = recipeIngredients[ingIdx];
+            int need = ing.Count - craftingSystem.GetIngredientCount(ing.ItemId);
+            for (int n = 0; n < need; n++)
+            {
+                if (!TryMoveIngredientToMat(inventory, craftingSystem, ing.ItemId))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private static bool CanFitAnotherNonReusableSet(

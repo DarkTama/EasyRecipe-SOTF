@@ -11,7 +11,7 @@ A RedLoader mod for *Sons of the Forest* that lets you click directly on invento
   - **Ctrl + Left-Click** or **Right-Click (`RMB`):** Craft / fill **N** times (default `5`, configurable)
   - **Shift + Left-Click:** Craft / fill **Max** (up to ingredient stock and inventory capacity)
 - **Two Modes (Configurable via SUI):**
-  - `Instant` (default): Executes the craft immediately through the native `CraftingSystem` and returns results and reusable items safely to your inventory.
+  - `Instant` (default): Executes the craft immediately through the native `CraftingSystem`. With **Play Craft Animation** enabled (default), bulk crafts complete earlier iterations silently and play the normal first-person craft animation once at the end; disable it for zero-animation instant crafting.
   - `AutoFillMat`: Places ingredients onto the crafting mat so you can click the cog manually.
 - **ScrollableRecipes Compatible:** Designed to work seamlessly alongside `ScrollableRecipes` without breaking mouse-wheel scrolling or clipping scrolled-out rows.
 
@@ -28,6 +28,7 @@ A RedLoader mod for *Sons of the Forest* that lets you click directly on invento
 Open the Mods settings menu in-game to configure:
 - **Enable EasyRecipe** (`true`)
 - **Craft Mode** (`Instant` / `AutoFillMat`)
+- **Play Craft Animation** (`true`)
 - **Bulk Craft Count** (`1–50`, default `5`)
 - **Right-Click Bulk Craft** (`true`)
 - **Only Show Craftable (Empty Mat)** (`false`)

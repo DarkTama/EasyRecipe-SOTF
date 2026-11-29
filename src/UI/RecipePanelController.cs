@@ -163,8 +163,16 @@ public static class RecipePanelController
             return;
         }
 
-        int executed = RecipeCraftExecutor.ExecuteRecipeClick(recipe, requestedCount);
-        if (executed <= 0)
+        CraftExecutionResult result = RecipeCraftExecutor.ExecuteRecipeClick(
+            recipe,
+            requestedCount,
+            onBeforeAnimatedCraft: () => ClosePanelExplicitly(hudGui));
+        if (result.CraftedCount <= 0)
+        {
+            return;
+        }
+
+        if (result.AnimationStarted)
         {
             return;
         }

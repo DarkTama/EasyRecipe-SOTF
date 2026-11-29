@@ -104,4 +104,21 @@ public static class CraftMath
 
         return Math.Min(requestedCount, maxCraftable);
     }
+
+    public static (int InstantCount, bool RunFinalAnimatedCraft) SplitInstantAndAnimated(
+        int targetCount,
+        bool playCraftAnimation)
+    {
+        if (targetCount <= 0)
+        {
+            return (0, false);
+        }
+
+        if (!playCraftAnimation)
+        {
+            return (targetCount, false);
+        }
+
+        return (targetCount - 1, true);
+    }
 }

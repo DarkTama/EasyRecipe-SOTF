@@ -136,4 +136,22 @@ public sealed class CraftMathTests
     {
         Assert.Equal(expected, CraftMath.ComputeTargetCount(requested, maxCraftable));
     }
+
+    [Theory]
+    [InlineData(0, true, 0, false)]
+    [InlineData(0, false, 0, false)]
+    [InlineData(1, true, 0, true)]
+    [InlineData(5, true, 4, true)]
+    [InlineData(1, false, 1, false)]
+    [InlineData(5, false, 5, false)]
+    public void SplitInstantAndAnimated_SplitsBatchCorrectly(
+        int targetCount,
+        bool playCraftAnimation,
+        int expectedInstant,
+        bool expectedAnimated)
+    {
+        var result = CraftMath.SplitInstantAndAnimated(targetCount, playCraftAnimation);
+
+        Assert.Equal((expectedInstant, expectedAnimated), result);
+    }
 }

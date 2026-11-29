@@ -14,6 +14,8 @@ public static class EasyRecipeConfig
 
     public static ConfigEntry<string> CraftMode { get; private set; } = null!;
 
+    public static ConfigEntry<bool> PlayCraftAnimation { get; private set; } = null!;
+
     public static ConfigEntry<int> BulkCraftCount { get; private set; } = null!;
 
     public static ConfigEntry<bool> AllowRightClickBulk { get; private set; } = null!;
@@ -41,6 +43,12 @@ public static class EasyRecipeConfig
             "Craft Mode",
             "Instant: craft immediately on click. AutoFillMat: only place ingredients onto the crafting mat.");
         CraftMode.SetOptions(new[] { CraftModeHelper.InstantOption, CraftModeHelper.AutoFillMatOption });
+
+        PlayCraftAnimation = Category.CreateEntry(
+            "PlayCraftAnimation",
+            true,
+            "Play Craft Animation",
+            "In Instant mode, play the normal first-person crafting animation once per click (even for bulk crafts). Disable for zero-animation instant crafting.");
 
         BulkCraftCount = Category.CreateEntry(
             "BulkCraftCount",
