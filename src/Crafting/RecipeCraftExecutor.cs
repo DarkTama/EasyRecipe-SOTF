@@ -133,7 +133,6 @@ public static class RecipeCraftExecutor
             }
 
             bool setSucceeded = true;
-            var addedThisSet = new List<int>();
             for (int i = 0; i < recipeIngredients.Count; i++)
             {
                 CraftingIngredient ing = recipeIngredients[i];
@@ -149,8 +148,6 @@ public static class RecipeCraftExecutor
                         setSucceeded = false;
                         break;
                     }
-
-                    addedThisSet.Add(ing.ItemId);
                 }
 
                 if (!setSucceeded)
@@ -161,17 +158,9 @@ public static class RecipeCraftExecutor
 
             if (!setSucceeded)
             {
-                // Roll back only the partial set that failed.
-                for (int r = 0; r < addedThisSet.Count; r++)
-                {
-                    craftingSystem.RemoveIngredient(addedThisSet[r], 1);
-                }
-
-                if (setsPlaced == 0)
-                {
-                    craftingSystem.StashAllIngredients();
-                }
-
+                // Return all mat items safely to inventory so partial/failed moves never strand or drop items.
+                craftingSystem.StashAllIngredients();
+                setsPlaced = 0;
                 break;
             }
 
